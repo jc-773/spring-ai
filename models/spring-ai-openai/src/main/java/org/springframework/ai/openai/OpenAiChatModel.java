@@ -70,6 +70,7 @@ import org.springframework.ai.openai.api.OpenAiApi.ChatCompletionMessage.ChatCom
 import org.springframework.ai.openai.api.OpenAiApi.ChatCompletionMessage.MediaContent;
 import org.springframework.ai.openai.api.OpenAiApi.ChatCompletionMessage.ToolCall;
 import org.springframework.ai.openai.api.OpenAiApi.ChatCompletionRequest;
+import org.springframework.ai.openai.api.Tool;
 import org.springframework.ai.openai.api.common.OpenAiApiConstants;
 import org.springframework.ai.openai.metadata.support.OpenAiResponseHeaderExtractor;
 import org.springframework.ai.retry.RetryUtils;
@@ -572,80 +573,149 @@ public class OpenAiChatModel implements ChatModel {
 	/**
 	 * Accessible for testing.
 	 */
-	ChatCompletionRequest createRequest(Prompt prompt, boolean stream) {
+ChatCompletionRequest createRequest(Prompt prompt, boolean stream, OpenAiChatOptions opts) {
 
-		List<ChatCompletionMessage> chatCompletionMessages = prompt.getInstructions().stream().map(message -> {
-			if (message.getMessageType() == MessageType.USER || message.getMessageType() == MessageType.SYSTEM) {
-				Object content = message.getText();
-				if (message instanceof UserMessage userMessage) {
-					if (!CollectionUtils.isEmpty(userMessage.getMedia())) {
-						List<MediaContent> contentList = new ArrayList<>(List.of(new MediaContent(message.getText())));
+    // 1. Convert prompt messages → ChatCompletionMessage list
+    List<ChatCompletionMessage> chatCompletionMessages = prompt.getInstructions().stream()
+        .map(message -> {
+            if (message.getMessageType() == MessageType.USER || message.getMessageType() == MessageType.SYSTEM) {
 
-						contentList.addAll(userMessage.getMedia().stream().map(this::mapToMediaContent).toList());
+                Object content = message.getText();
 
-						content = contentList;
-					}
-				}
+                if (message instanceof UserMessage userMessage && !CollectionUtils.isEmpty(userMessage.getMedia())) {
+                    List<MediaContent> contentList = new ArrayList<>(List.of(new MediaContent(message.getText())));
+                    contentList.addAll(userMessage.getMedia()
+                            .stream()
+                            .map(this::mapToMediaContent)
+                            .toList());
+                    content = contentList;
+                }
 
-				return List.of(new ChatCompletionMessage(content,
-						ChatCompletionMessage.Role.valueOf(message.getMessageType().name())));
-			}
-			else if (message.getMessageType() == MessageType.ASSISTANT) {
-				var assistantMessage = (AssistantMessage) message;
-				List<ToolCall> toolCalls = null;
-				if (!CollectionUtils.isEmpty(assistantMessage.getToolCalls())) {
-					toolCalls = assistantMessage.getToolCalls().stream().map(toolCall -> {
-						var function = new ChatCompletionFunction(toolCall.name(), toolCall.arguments());
-						return new ToolCall(toolCall.id(), toolCall.type(), function);
-					}).toList();
-				}
-				AudioOutput audioOutput = null;
-				if (!CollectionUtils.isEmpty(assistantMessage.getMedia())) {
-					Assert.isTrue(assistantMessage.getMedia().size() == 1,
-							"Only one media content is supported for assistant messages");
-					audioOutput = new AudioOutput(assistantMessage.getMedia().get(0).getId(), null, null, null);
+                return List.of(new ChatCompletionMessage(
+                        content,
+                        ChatCompletionMessage.Role.valueOf(message.getMessageType().name())
+                ));
+            }
 
-				}
-				return List.of(new ChatCompletionMessage(assistantMessage.getText(),
-						ChatCompletionMessage.Role.ASSISTANT, null, null, toolCalls, null, audioOutput, null, null));
-			}
-			else if (message.getMessageType() == MessageType.TOOL) {
-				ToolResponseMessage toolMessage = (ToolResponseMessage) message;
+            else if (message.getMessageType() == MessageType.ASSISTANT) {
+                var assistantMessage = (AssistantMessage) message;
 
-				toolMessage.getResponses()
-					.forEach(response -> Assert.isTrue(response.id() != null, "ToolResponseMessage must have an id"));
-				return toolMessage.getResponses()
-					.stream()
-					.map(tr -> new ChatCompletionMessage(tr.responseData(), ChatCompletionMessage.Role.TOOL, tr.name(),
-							tr.id(), null, null, null, null, null))
-					.toList();
-			}
-			else {
-				throw new IllegalArgumentException("Unsupported message type: " + message.getMessageType());
-			}
-		}).flatMap(List::stream).toList();
+                List<ToolCall> toolCalls = null;
+                if (!CollectionUtils.isEmpty(assistantMessage.getToolCalls())) {
+                    toolCalls = assistantMessage.getToolCalls().stream().map(toolCall -> {
+                        var function = new ChatCompletionFunction(toolCall.name(), toolCall.arguments());
+                        return new ToolCall(toolCall.id(), toolCall.type(), function);
+                    }).toList();
+                }
 
-		ChatCompletionRequest request = new ChatCompletionRequest(chatCompletionMessages, stream);
+                AudioOutput audioOutput = null;
+                if (!CollectionUtils.isEmpty(assistantMessage.getMedia())) {
+                    Assert.isTrue(assistantMessage.getMedia().size() == 1,
+                            "Only one media content is supported for assistant messages");
 
-		OpenAiChatOptions requestOptions = (OpenAiChatOptions) prompt.getOptions();
-		request = ModelOptionsUtils.merge(requestOptions, request, ChatCompletionRequest.class);
+                    audioOutput = new AudioOutput(
+                            assistantMessage.getMedia().get(0).getId(), null, null, null
+                    );
+                }
 
-		// Add the tool definitions to the request's tools parameter.
-		List<ToolDefinition> toolDefinitions = this.toolCallingManager.resolveToolDefinitions(requestOptions);
-		if (!CollectionUtils.isEmpty(toolDefinitions)) {
-			request = ModelOptionsUtils.merge(
-					OpenAiChatOptions.builder().tools(this.getFunctionTools(toolDefinitions)).build(), request,
-					ChatCompletionRequest.class);
-		}
+                return List.of(new ChatCompletionMessage(
+                        assistantMessage.getText(),
+                        ChatCompletionMessage.Role.ASSISTANT,
+                        null, null,
+                        toolCalls,
+                        null,
+                        audioOutput,
+                        null,
+                        null
+                ));
+            }
 
-		// Remove `streamOptions` from the request if it is not a streaming request
-		if (request.streamOptions() != null && !stream) {
-			logger.warn("Removing streamOptions from the request as it is not a streaming request!");
-			request = request.streamOptions(null);
-		}
+            else if (message.getMessageType() == MessageType.TOOL) {
+                ToolResponseMessage toolMessage = (ToolResponseMessage) message;
 
-		return request;
-	}
+                toolMessage.getResponses()
+                    .forEach(response ->
+                            Assert.isTrue(response.id() != null, "ToolResponseMessage must have an id"));
+
+                return toolMessage.getResponses()
+                    .stream()
+                    .map(tr -> new ChatCompletionMessage(
+                            tr.responseData(),
+                            ChatCompletionMessage.Role.TOOL,
+                            tr.name(),
+                            tr.id(),
+                            null, null, null, null, null
+                    ))
+                    .toList();
+            }
+
+            else {
+                throw new IllegalArgumentException("Unsupported message type: " + message.getMessageType());
+            }
+        })
+        .flatMap(List::stream)
+        .toList();
+
+    // 2. Build the FULL request using the complete constructor
+    ChatCompletionRequest request = new ChatCompletionRequest(
+        chatCompletionMessages,
+        opts.getModel(),
+        opts.getStore(),
+        opts.getMetadata(),
+        opts.getFrequencyPenalty(),
+        opts.getLogitBias(),
+        opts.getLogprobs(),
+        opts.getTopLogprobs(),
+        opts.getMaxTokens(),
+        opts.getMaxCompletionTokens(),
+        opts.getN(),
+        opts.getOutputModalities(),
+        opts.getAudioParameters(),         
+        opts.getPresencePenalty(),
+        opts.getResponseFormat(),
+        opts.getSeed(),
+        opts.getServiceTier(),
+        opts.getStop(),
+        stream,
+        opts.getStreamOptions(),
+        opts.getTemperature(),
+        opts.getTopP(),
+        opts.getTools(),                   
+        opts.getToolChoice(),
+        opts.getParallelToolCalls(),
+        opts.getUser(),
+        opts.getReasoningEffort(),
+        opts.getWebSearchOptions(),        
+        opts.getVerbosity(),
+        opts.getPromptCacheKey(),
+        opts.getSafetyIdentifier(),
+        opts.getExtraBody()
+    );
+
+    // 3. Merge Prompt-level options
+    OpenAiChatOptions requestOptions = (OpenAiChatOptions) prompt.getOptions();
+    request = ModelOptionsUtils.merge(requestOptions, request, ChatCompletionRequest.class);
+
+    // 4. Add function tools (existing Spring AI mechanism)
+    List<ToolDefinition> toolDefinitions = this.toolCallingManager.resolveToolDefinitions(requestOptions);
+    if (!CollectionUtils.isEmpty(toolDefinitions)) {
+        request = ModelOptionsUtils.merge(
+                OpenAiChatOptions.builder()
+                        .tools((List<Tool>)(List<?>) this.getFunctionTools(toolDefinitions))
+                        .build(),
+                request,
+                ChatCompletionRequest.class
+        );
+    }
+
+    // 5. Remove streaming options for non-streaming requests
+    if (request.streamOptions() != null && !stream) {
+        logger.warn("Removing streamOptions from the request as it is not a streaming request!");
+        request = request.streamOptions(null);
+    }
+
+    return request;
+}
 
 	private MediaContent mapToMediaContent(Media media) {
 		var mimeType = media.getMimeType();

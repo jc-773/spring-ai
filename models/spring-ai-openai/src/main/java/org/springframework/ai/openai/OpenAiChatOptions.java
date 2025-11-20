@@ -39,7 +39,9 @@ import org.springframework.ai.openai.api.OpenAiApi.ChatCompletionRequest.AudioPa
 import org.springframework.ai.openai.api.OpenAiApi.ChatCompletionRequest.StreamOptions;
 import org.springframework.ai.openai.api.OpenAiApi.ChatCompletionRequest.ToolChoiceBuilder;
 import org.springframework.ai.openai.api.OpenAiApi.ChatCompletionRequest.WebSearchOptions;
+import org.springframework.ai.openai.api.OpenAiApi.WebTool;
 import org.springframework.ai.openai.api.ResponseFormat;
+import org.springframework.ai.openai.api.Tool;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.lang.Nullable;
 import org.springframework.util.Assert;
@@ -182,7 +184,7 @@ public class OpenAiChatOptions implements ToolCallingChatOptions {
 	 * A list of tools the model may call. Currently, only functions are supported as a tool. Use this to
 	 * provide a list of functions the model may generate JSON inputs for.
 	 */
-	private @JsonProperty("tools") List<OpenAiApi.FunctionTool> tools;
+	private List<org.springframework.ai.openai.api.Tool> tools = new ArrayList<>();
 	/**
 	 * Controls which (if any) function is called by the model. none means the model will not call a
 	 * function and instead generates a message. auto means the model can pick between generating a message or calling a
@@ -302,44 +304,45 @@ public class OpenAiChatOptions implements ToolCallingChatOptions {
 
 	public static OpenAiChatOptions fromOptions(OpenAiChatOptions fromOptions) {
 		return OpenAiChatOptions.builder()
-			.model(fromOptions.getModel())
-			.frequencyPenalty(fromOptions.getFrequencyPenalty())
-			.logitBias(fromOptions.getLogitBias())
-			.logprobs(fromOptions.getLogprobs())
-			.topLogprobs(fromOptions.getTopLogprobs())
-			.maxTokens(fromOptions.getMaxTokens())
-			.maxCompletionTokens(fromOptions.getMaxCompletionTokens())
-			.N(fromOptions.getN())
-			.outputModalities(fromOptions.getOutputModalities() != null
-					? new ArrayList<>(fromOptions.getOutputModalities()) : null)
-			.outputAudio(fromOptions.getOutputAudio())
-			.presencePenalty(fromOptions.getPresencePenalty())
-			.responseFormat(fromOptions.getResponseFormat())
-			.streamUsage(fromOptions.getStreamUsage())
-			.seed(fromOptions.getSeed())
-			.stop(fromOptions.getStop() != null ? new ArrayList<>(fromOptions.getStop()) : null)
-			.temperature(fromOptions.getTemperature())
-			.topP(fromOptions.getTopP())
-			.tools(fromOptions.getTools())
-			.toolChoice(fromOptions.getToolChoice())
-			.user(fromOptions.getUser())
-			.parallelToolCalls(fromOptions.getParallelToolCalls())
-			.toolCallbacks(
-					fromOptions.getToolCallbacks() != null ? new ArrayList<>(fromOptions.getToolCallbacks()) : null)
-			.toolNames(fromOptions.getToolNames() != null ? new HashSet<>(fromOptions.getToolNames()) : null)
-			.httpHeaders(fromOptions.getHttpHeaders() != null ? new HashMap<>(fromOptions.getHttpHeaders()) : null)
-			.internalToolExecutionEnabled(fromOptions.getInternalToolExecutionEnabled())
-			.toolContext(fromOptions.getToolContext() != null ? new HashMap<>(fromOptions.getToolContext()) : null)
-			.store(fromOptions.getStore())
-			.metadata(fromOptions.getMetadata())
-			.reasoningEffort(fromOptions.getReasoningEffort())
-			.webSearchOptions(fromOptions.getWebSearchOptions())
-			.verbosity(fromOptions.getVerbosity())
-			.serviceTier(fromOptions.getServiceTier())
-			.promptCacheKey(fromOptions.getPromptCacheKey())
-			.safetyIdentifier(fromOptions.getSafetyIdentifier())
-			.extraBody(fromOptions.getExtraBody())
-			.build();
+				.model(fromOptions.getModel())
+				.frequencyPenalty(fromOptions.getFrequencyPenalty())
+				.logitBias(fromOptions.getLogitBias())
+				.logprobs(fromOptions.getLogprobs())
+				.topLogprobs(fromOptions.getTopLogprobs())
+				.maxTokens(fromOptions.getMaxTokens())
+				.maxCompletionTokens(fromOptions.getMaxCompletionTokens())
+				.N(fromOptions.getN())
+				.outputModalities(fromOptions.getOutputModalities() != null
+						? new ArrayList<>(fromOptions.getOutputModalities())
+						: null)
+				.outputAudio(fromOptions.getOutputAudio())
+				.presencePenalty(fromOptions.getPresencePenalty())
+				.responseFormat(fromOptions.getResponseFormat())
+				.streamUsage(fromOptions.getStreamUsage())
+				.seed(fromOptions.getSeed())
+				.stop(fromOptions.getStop() != null ? new ArrayList<>(fromOptions.getStop()) : null)
+				.temperature(fromOptions.getTemperature())
+				.topP(fromOptions.getTopP())
+				.tools(fromOptions.getTools())
+				.toolChoice(fromOptions.getToolChoice())
+				.user(fromOptions.getUser())
+				.parallelToolCalls(fromOptions.getParallelToolCalls())
+				.toolCallbacks(
+						fromOptions.getToolCallbacks() != null ? new ArrayList<>(fromOptions.getToolCallbacks()) : null)
+				.toolNames(fromOptions.getToolNames() != null ? new HashSet<>(fromOptions.getToolNames()) : null)
+				.httpHeaders(fromOptions.getHttpHeaders() != null ? new HashMap<>(fromOptions.getHttpHeaders()) : null)
+				.internalToolExecutionEnabled(fromOptions.getInternalToolExecutionEnabled())
+				.toolContext(fromOptions.getToolContext() != null ? new HashMap<>(fromOptions.getToolContext()) : null)
+				.store(fromOptions.getStore())
+				.metadata(fromOptions.getMetadata())
+				.reasoningEffort(fromOptions.getReasoningEffort())
+				.webSearchOptions(fromOptions.getWebSearchOptions())
+				.verbosity(fromOptions.getVerbosity())
+				.serviceTier(fromOptions.getServiceTier())
+				.promptCacheKey(fromOptions.getPromptCacheKey())
+				.safetyIdentifier(fromOptions.getSafetyIdentifier())
+				.extraBody(fromOptions.getExtraBody())
+				.build();
 	}
 
 	public Boolean getStreamUsage() {
@@ -503,11 +506,11 @@ public class OpenAiChatOptions implements ToolCallingChatOptions {
 		this.topP = topP;
 	}
 
-	public List<OpenAiApi.FunctionTool> getTools() {
+	public List<Tool> getTools() {
 		return this.tools;
 	}
 
-	public void setTools(List<OpenAiApi.FunctionTool> tools) {
+	public void setTools(List<Tool> tools) {
 		this.tools = tools;
 	}
 
@@ -746,6 +749,11 @@ public class OpenAiChatOptions implements ToolCallingChatOptions {
 			this.options = options;
 		}
 
+		public Builder enableWeb() {
+			this.options.tools.add(new WebTool());
+			return this;
+		}
+
 		public Builder model(String model) {
 			this.options.model = model;
 			return this;
@@ -777,7 +785,8 @@ public class OpenAiChatOptions implements ToolCallingChatOptions {
 		}
 
 		/**
-		 * Sets the maximum number of tokens to generate in the chat completion. The total
+		 * Sets the maximum number of tokens to generate in the chat completion. The
+		 * total
 		 * length of input tokens and generated tokens is limited by the model's context
 		 * length.
 		 *
@@ -796,15 +805,16 @@ public class OpenAiChatOptions implements ToolCallingChatOptions {
 		 * with {@link #maxCompletionTokens(Integer)}. If both are set, the last one set
 		 * will be used and the other will be cleared with a warning.
 		 * </p>
+		 * 
 		 * @param maxTokens the maximum number of tokens to generate, or null to unset
 		 * @return this builder instance
 		 */
 		public Builder maxTokens(Integer maxTokens) {
 			if (maxTokens != null && this.options.maxCompletionTokens != null) {
 				logger
-					.warn("Both maxTokens and maxCompletionTokens are set. OpenAI API does not support setting both parameters simultaneously. "
-							+ "The previously set maxCompletionTokens ({}) will be cleared and maxTokens ({}) will be used.",
-							this.options.maxCompletionTokens, maxTokens);
+						.warn("Both maxTokens and maxCompletionTokens are set. OpenAI API does not support setting both parameters simultaneously. "
+								+ "The previously set maxCompletionTokens ({}) will be cleared and maxTokens ({}) will be used.",
+								this.options.maxCompletionTokens, maxTokens);
 				this.options.maxCompletionTokens = null;
 			}
 			this.options.maxTokens = maxTokens;
@@ -830,16 +840,18 @@ public class OpenAiChatOptions implements ToolCallingChatOptions {
 		 * with {@link #maxTokens(Integer)}. If both are set, the last one set will be
 		 * used and the other will be cleared with a warning.
 		 * </p>
-		 * @param maxCompletionTokens the maximum number of completion tokens to generate,
-		 * or null to unset
+		 * 
+		 * @param maxCompletionTokens the maximum number of completion tokens to
+		 *                            generate,
+		 *                            or null to unset
 		 * @return this builder instance
 		 */
 		public Builder maxCompletionTokens(Integer maxCompletionTokens) {
 			if (maxCompletionTokens != null && this.options.maxTokens != null) {
 				logger
-					.warn("Both maxTokens and maxCompletionTokens are set. OpenAI API does not support setting both parameters simultaneously. "
-							+ "The previously set maxTokens ({}) will be cleared and maxCompletionTokens ({}) will be used.",
-							this.options.maxTokens, maxCompletionTokens);
+						.warn("Both maxTokens and maxCompletionTokens are set. OpenAI API does not support setting both parameters simultaneously. "
+								+ "The previously set maxTokens ({}) will be cleared and maxCompletionTokens ({}) will be used.",
+								this.options.maxTokens, maxCompletionTokens);
 				this.options.maxTokens = null;
 			}
 			this.options.maxCompletionTokens = maxCompletionTokens;
@@ -896,8 +908,8 @@ public class OpenAiChatOptions implements ToolCallingChatOptions {
 			return this;
 		}
 
-		public Builder tools(List<OpenAiApi.FunctionTool> tools) {
-			this.options.tools = tools;
+		public Builder tools(List<? extends Tool> tools) {
+			this.options.tools = new ArrayList<>(tools);
 			return this;
 		}
 
@@ -952,8 +964,7 @@ public class OpenAiChatOptions implements ToolCallingChatOptions {
 		public Builder toolContext(Map<String, Object> toolContext) {
 			if (this.options.toolContext == null) {
 				this.options.toolContext = toolContext;
-			}
-			else {
+			} else {
 				this.options.toolContext.putAll(toolContext);
 			}
 			return this;

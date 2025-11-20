@@ -42,6 +42,7 @@ import org.springframework.ai.model.ChatModelDescription;
 import org.springframework.ai.model.ModelOptionsUtils;
 import org.springframework.ai.model.NoopApiKey;
 import org.springframework.ai.model.SimpleApiKey;
+import org.springframework.ai.openai.api.OpenAiApi.ChatCompletionMessage;
 import org.springframework.ai.openai.api.common.OpenAiApiConstants;
 import org.springframework.ai.retry.RetryUtils;
 import org.springframework.core.ParameterizedTypeReference;
@@ -852,7 +853,7 @@ public class OpenAiApi {
 	 * tool.
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
-	public static class FunctionTool {
+	public static class FunctionTool implements Tool {
 
 		/**
 		 * The type of the tool. Currently, only 'function' is supported.
@@ -1018,11 +1019,19 @@ public class OpenAiApi {
 					this.parameters = ModelOptionsUtils.jsonToMap(jsonSchema);
 				}
 			}
-
 		}
 
+		@Override
+		public String type() {
+			return "function";
+		}
 	}
 
+	public record WebTool(@JsonProperty("type") String type) implements Tool {
+		public WebTool() {
+			this("web");
+		}
+	}
 	/**
 	 * The type of modality for the model completion.
 	 */
@@ -1151,7 +1160,7 @@ public class OpenAiApi {
 			@JsonProperty("stream_options") StreamOptions streamOptions,
 			@JsonProperty("temperature") Double temperature,
 			@JsonProperty("top_p") Double topP,
-			@JsonProperty("tools") List<FunctionTool> tools,
+			@JsonProperty("tools") List<Tool> tools,
 			@JsonProperty("tool_choice") Object toolChoice,
 			@JsonProperty("parallel_tool_calls") Boolean parallelToolCalls,
 			@JsonProperty("user") String user,
@@ -1224,7 +1233,7 @@ public class OpenAiApi {
 		 * @param toolChoice Controls which (if any) function is called by the model.
 		 */
 		public ChatCompletionRequest(List<ChatCompletionMessage> messages, String model,
-				List<FunctionTool> tools, Object toolChoice) {
+				List<Tool> tools, Object toolChoice) {
 			this(messages, model, null, null, null, null, null, null, null, null, null,
 					null, null, null, null, null, null, null, false, null, 0.8, null,
 					tools, toolChoice, null, null, null, null, null, null, null, null);
